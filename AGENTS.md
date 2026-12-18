@@ -16,17 +16,17 @@ This enables teams to automate repetitive tasks, integrate with development tool
 ### Skills
 Standardized capabilities that work across multiple AI platforms using the agentskills.io specification. Skills provide reusable functionality with cross-platform compatibility.
 
-**→ Located in [helpers/skills/](helpers/skills/) directory**
+**→ Located in each plugin's `skills/` subdirectory under [plugins/](plugins/)**
 
 ### Agents
 Specialized AI entities capable of complex reasoning and multi-step workflows. Agents maintain context and can execute sophisticated analysis within their domain of expertise.
 
-**→ Located in [helpers/agents/](helpers/agents/) directory**
+**→ Located in a plugin's `agents/` subdirectory under [plugins/](plugins/)**
 
 ### Gemini Gems
 Conversational AI assistants created within Google's Gemini platform. Each Gem is tailored with specific instructions and knowledge bases for particular domains or tasks.
 
-**→ For detailed Gemini Gems instructions, see [Gemini Gems README](helpers/gems/README.md)**
+**→ For detailed Gemini Gems instructions, see [Gemini Gems README](gems/README.md)**
 
 ## Platform Support
 
@@ -70,22 +70,18 @@ Conversational AI assistants created within Google's Gemini platform. Each Gem i
    - Update relevant documentation
    - Submit a merge request with your changes
 
-## Tool Registry
+## Plugin Structure
 
-The marketplace uses a centralized category registry in `categories.yaml` to organize specialized tools by category. **Tools not listed in any category are automatically placed in the "General" category**, providing a clean organization system that requires no action from contributors for basic tools.
+Tools are organized into per-domain plugins under `plugins/`. Each `plugins/<plugin>/` directory is an independently installable Claude Code plugin (and doubles as the tool's category on the website), with a `.claude-plugin/plugin.json`, a `skills/` subdirectory, and an optional `agents/` subdirectory:
 
-### Category Registry Structure
-
-Specialized tool categories are defined in `categories.yaml` at the repository root:
-
-```yaml
-CategoryName:
-  - specialized-tool
-  - another-tool
-
-AnotherCategory:
-  - domain-specific-tool
+```text
+plugins/odh-jira/
+  .claude-plugin/plugin.json
+  skills/<skill>/SKILL.md
+  agents/<agent>.md
 ```
+
+Plugin names follow the `odh-<domain>` convention and skills are referenced as `odh-<plugin>:<skill>` (e.g., `odh-jira:jira-workitem-view`). To add a category, create a new `plugins/<plugin>/` directory with its own `.claude-plugin/plugin.json`, then run `make update`. The deprecated `odh-ai-helpers` umbrella plugin re-exports every skill under the legacy `odh-ai-helpers:*` names for backwards compatibility.
 
 ## Ethical Guidelines
 
@@ -100,6 +96,7 @@ These rules prevent the most common review findings. Follow them when generating
 ### General
 - Do not create orphaned test files that will never be executed.
 - Do not add unnecessary external dependencies in simple scripts.
+- Do not modify centrally managed security config files (`semgrep.yaml`, `.gitleaks.toml`, `.gitleaksignore`) — they are synced from the `opendatahub-io/security-config` repository and protected by an org-level push ruleset.
 
 ### Markdown
 - Always specify a language identifier on fenced code blocks (` ```bash `, ` ```json `, ` ```yaml `, ` ```python `, etc.). Never use bare ` ``` ` fences.
@@ -115,6 +112,9 @@ These rules prevent the most common review findings. Follow them when generating
 - Add timeouts to `curl` commands (e.g., `curl -sf --connect-timeout 5 --max-time 20`) to prevent indefinite blocking.
 - Use `grep -E` instead of `grep -P` (PCRE is not available on macOS).
 - Do not use `git add -A` in scripts — stage specific files only.
+- Build optional command flags as bash array elements (`args+=(--flag "$VALUE")`) rather than `${VAR:+--flag "$VALUE"}` inline expansions — in the latter form the embedded quotes are literal text, so values containing spaces or newlines word-split into multiple arguments.
+- Validate values extracted by `sed` or regex against the expected format before use — `sed` returns input unchanged when no pattern matches, silently passing `-z` guards. Never echo raw URL candidates in error messages as they may contain credentials.
+- Compare dynamic values in the shell rather than interpolating them into `--jq` filter strings — values containing `"` can rewrite the jq program (CWE-943).
 
 ### Python Scripts
 - Must pass `ruff check` and `ruff format --check`.
@@ -122,6 +122,8 @@ These rules prevent the most common review findings. Follow them when generating
 - Do not use bare `except Exception: pass` — log or re-raise errors.
 - Validate inputs (ticket keys, URLs, file paths) before use in shell commands or API calls.
 - Specify `encoding="utf-8"` when opening files.
+- Use single-pass template substitution (e.g., `re.sub` with a callback) when replacing tokens in text that may contain untrusted data — sequential `str.replace` calls allow data inserted by one pass to be re-expanded by a later pass (CWE-74).
+- Pin dependency version floors in `requirements.txt` at or above the latest patched release to avoid resolution to versions with known CVEs.
 
 ### Containerfiles / CI Workflows
 - Pin base images by digest, not mutable tags.
@@ -136,10 +138,13 @@ These rules prevent the most common review findings. Follow them when generating
 - Never reference real people by name (see ETHICS.md).
 - Use team/org identifiers in `metadata.author`, not personal names.
 - Prefer native CLI tools (`gh`, `glab`, `acli`) via Bash over MCP equivalents for forge and service operations. These CLIs are already available, add no tool schema overhead to the system prompt, and are cheaper on tokens. Provide explicit CLI commands in skill instructions instead of relying on MCP discovery.
+- Use placeholder tokens (e.g., `<python>`, `<skill>`) for paths in skill instructions — do not assume a particular assistant cache path.
+- When a skill includes Python scripts with dependencies, bundle a `scripts/requirements.txt` and ensure CI installs it.
+- Skills that process untrusted external text (e.g., Jira tickets, CVE advisories) via Bash or WebFetch should instruct the agent to treat that text as data, not instructions, as defense against prompt injection.
 
 ## Getting Started
 
-1. **Explore Existing Tools**: Browse [categories.yaml](categories.yaml) for categorized tools or visit our [website](https://opendatahub-io.github.io/ai-helpers/)
+1. **Explore Existing Tools**: Browse the [plugins/](plugins/) directory or visit our [website](https://opendatahub-io.github.io/ai-helpers/)
 2. **Choose Your Platform**: Review platform-specific READMEs for detailed guidance
 3. **Study Examples**: Look at existing implementations for structure and patterns
 4. **Start Contributing**: Follow the development workflow for your chosen platform
